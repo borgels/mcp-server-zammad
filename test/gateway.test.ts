@@ -855,6 +855,20 @@ describe('Zammad gateway deletes', () => {
     expect(new URL(String(fetchImpl.mock.calls[1]![0])).searchParams.get('customer_id')).toBe('5');
   });
 
+  it("refuse when Zammad answers 422 because other records refer to the user (model_references_check)", async () => {
+    const fetchImpl = vi.fn<typeof fetch>(async (url, init) => {
+      const request = requestOf(url, init);
+      if (request === 'DELETE /api/v1/users/5') return jsonResponse({ error: "Can't delete, object has references." }, 422);
+      if (request === 'GET /api/v1/users/5') return jsonResponse(CUSTOMER);
+      if (request === 'GET /api/v1/ticket_customer') return jsonResponse({ ticket_ids_open: [], ticket_ids_closed: [] });
+      return jsonResponse(DATA);
+    });
+    const result = await write(fetchImpl).callTool('delete_customer', { userId: 5 });
+    expect(result.isError).toBe(true);
+    expect(result.content[0]!.text).toMatch(/other records refer to the user.*Nothing was deleted/);
+    expect(result.content[0]!.text).not.toMatch(/object has references/);
+  });
+
   it('answer unknown when the user can still be read after the delete, or the read fails', async () => {
     for (const after of [() => jsonResponse(CUSTOMER), () => jsonResponse({}, 500)]) {
       const result = await write(customerZammad(CUSTOMER, undefined, after)).callTool('delete_customer', { userId: 5 });

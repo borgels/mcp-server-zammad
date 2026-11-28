@@ -8,7 +8,9 @@
   - `delete_customer`: a user whose roles are exactly `Customer`, in no
     organization (`organization_id` null, `organization_ids` empty), with
     Zammad's ticket counters (`preferences.tickets_open`, `tickets_closed`)
-    both 0 and no ticket in `GET /api/v1/ticket_customer`.
+    both 0 and no ticket in `GET /api/v1/ticket_customer`. Zammad refuses the
+    DELETE with 422 when any other record refers to the user
+    (`model_references_check`); that is reported as a refusal.
   - `delete_ticket_draft`: a ticket's unsent shared draft.
   Both read the record again after the delete and answer `deleted: true` only
   when it is gone, otherwise `deleted: 'unknown'` with a fixed note.

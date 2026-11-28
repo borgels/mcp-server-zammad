@@ -378,6 +378,7 @@ export const FIXED_CORPUS: readonly string[] = [
   "Zammad note added.",
   "Zammad organizations.",
   "Zammad reference data.",
+  "Zammad refused the delete because other records refer to the user (articles, chats or the like); they are history.",
   "Zammad refused the values. Check names and ids (state, group, priority, user) against list_reference_data.",
   "Zammad rejected the access token (invalid, expired or revoked). Retrying will not help.",
   "Zammad reply sent.",

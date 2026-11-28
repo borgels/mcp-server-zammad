@@ -49,6 +49,18 @@ async function goneAfterDelete(read: () => Promise<unknown>, provesGone: (answer
  * customer ticket list (GET /ticket_customer, the list the agent interface
  * shows beside a customer) given with no open and no closed ticket. Anything
  * else, or anything left out, refuses.
+ *
+ * Zammad itself refuses to delete a user with references, which covers what
+ * the checks above cannot see (articles the user wrote or is the origin of,
+ * chat sessions and any other record that points at the user).
+ * UsersController#destroy calls model_references_check before it destroys
+ * (zammad/zammad, app/controllers/users_controller.rb), which raises
+ * Exceptions::UnprocessableContent ("Can't delete, object has references.",
+ * HTTP 422) when Models.references finds any record with the user's id in
+ * user_id, created_by_id, updated_by_id or out_of_office_replacement_id, or in
+ * a model reflection (app/controllers/application_controller/renders_models.rb,
+ * lib/models.rb; read at commit 2762cb2a815b49415818e96a3e7a6c822d329bfc).
+ * A 422 to the DELETE is therefore a refusal: nothing was deleted.
  */
 export async function deleteCustomer(client: ZammadClient, input: { userId: number }): Promise<unknown> {
   const id = pathSegment(input.userId);
@@ -75,7 +87,14 @@ export async function deleteCustomer(client: ZammadClient, input: { userId: numb
   ) {
     throw refused('the customer has tickets, or Zammad did not list them; a customer with tickets has history.');
   }
-  await client.delete(`/users/${id}`);
+  try {
+    await client.delete(`/users/${id}`);
+  } catch (error) {
+    if (error instanceof ZammadHttpError && error.status === 422) {
+      throw refused('Zammad refused the delete because other records refer to the user (articles, chats or the like); they are history.');
+    }
+    throw error;
+  }
   const gone = await goneAfterDelete(() => client.get(`/users/${id}`));
   return gone ? { deleted: true, userId: input.userId } : { deleted: 'unknown', userId: input.userId, note: DELETE_OUTCOME_UNKNOWN };
 }
