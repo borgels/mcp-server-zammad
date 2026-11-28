@@ -102,6 +102,8 @@ const MINIMAL_INPUT: Record<string, GatewayJsonObject> = {
   add_tag: { ticketId: 7, tag: 'hardware' },
   remove_tag: { ticketId: 7, tag: 'hardware' },
   manage_user: { action: 'create', payload: { email: 'ny@example.com', firstname: 'Ny' } },
+  delete_customer: { userId: 5 },
+  delete_ticket_draft: { ticketId: 7 },
 };
 
 /** Further inputs that reach every declared request. */
@@ -115,17 +117,42 @@ const MORE_INPUTS: Array<[string, GatewayJsonObject]> = [
   ['manage_user', { action: 'update', userId: 5, payload: { phone: '12345678' } }],
 ];
 
-const WRITES = ['create_ticket', 'add_note', 'send_reply', 'update_ticket', 'add_tag', 'remove_tag', 'manage_user'];
+const WRITES = ['create_ticket', 'add_note', 'send_reply', 'update_ticket', 'add_tag', 'remove_tag', 'manage_user', 'delete_customer', 'delete_ticket_draft'];
 
 /** The person a host names in actAs, and their user in the stand-in Zammad. */
 const PERSON = 'mette.hansen@demobyg.example';
 const PERSON_ID = 9;
 
-/** A Zammad that finds `users` on a user search and answers every other request with DATA. */
+/** A customer with no history, as Zammad answers GET /users/{id}?expand=true. */
+const CUSTOMER = {
+  id: 5,
+  roles: ['Customer'],
+  organization_id: null,
+  organization_ids: [],
+  preferences: { tickets_open: 0, tickets_closed: 0 },
+};
+
+/**
+ * A Zammad that finds `users` on a user search, lets the deletes run to their end (a customer without tickets that is
+ * gone after the DELETE, a ticket draft that is gone after the DELETE), and answers every other request with DATA.
+ */
 function zammadWithUsers(users: unknown[] = [{ id: PERSON_ID, email: 'Mette.Hansen@Demobyg.example', active: true }]) {
-  return vi.fn<typeof fetch>(async (url, init) =>
-    requestOf(url, init) === 'GET /api/v1/users/search' ? jsonResponse(users) : jsonResponse(DATA),
-  );
+  let deleted = false;
+  return vi.fn<typeof fetch>(async (url, init) => {
+    const request = requestOf(url, init);
+    if (request === 'GET /api/v1/users/search') return jsonResponse(users);
+    if (request.startsWith('DELETE /api/v1/users/') || request === 'DELETE /api/v1/tickets/7/shared_draft') {
+      deleted = true;
+      return jsonResponse({});
+    }
+    if (request === 'GET /api/v1/users/5' && deleted) return jsonResponse({ error: 'not found' }, 404);
+    if (request === 'GET /api/v1/users/5' && new URL(String(url)).searchParams.get('expand') === 'true') return jsonResponse(CUSTOMER);
+    if (request === 'GET /api/v1/ticket_customer') return jsonResponse({ ticket_ids_open: [], ticket_ids_closed: [], assets: {} });
+    if (request === 'GET /api/v1/tickets/7/shared_draft') {
+      return jsonResponse({ shared_draft_id: deleted ? null : 3, shared_draft_content: deleted ? null : { body: 'Kladde' } });
+    }
+    return jsonResponse(DATA);
+  });
 }
 
 describe('Zammad gateway surface', () => {
@@ -134,7 +161,7 @@ describe('Zammad gateway surface', () => {
     expect(admitsKey(TOKEN_B)).toBe(true);
   });
 
-  it('has the agreed tool set: reads enabled by default, writes not, nothing broad, no deletion of records', () => {
+  it('has the agreed tool set: reads enabled by default, writes not, nothing broad, deletes marked destructive', () => {
     expect(zammadToolCatalog.map(tool => [tool.name, tool.riskLevel, tool.enabledByDefault, tool.broad])).toEqual([
       ['search_capabilities', 'read', true, false],
       ['check_connection', 'read', true, false],
@@ -153,13 +180,20 @@ describe('Zammad gateway surface', () => {
       ['add_tag', 'write', false, false],
       ['remove_tag', 'write', false, false],
       ['manage_user', 'write', false, false],
+      ['delete_customer', 'destructive', false, false],
+      ['delete_ticket_draft', 'destructive', false, false],
     ]);
     expect(Object.keys(MINIMAL_INPUT).sort()).toEqual(zammadToolCatalog.map(tool => tool.name).sort());
     for (const tool of zammadToolCatalog) {
       expect(tool.name.startsWith('zammad_')).toBe(false);
-      // The only DELETE is Zammad's tag removal, which takes a tag off a ticket and deletes no record.
+      // A DELETE is Zammad's tag removal (no record is deleted) or one of the two delete tools; nothing else deletes.
       const deletes = tool.upstream.filter(operation => operation.method === 'DELETE').map(operation => operation.path);
-      expect(deletes).toEqual(tool.name === 'remove_tag' ? ['/api/v1/tags/remove'] : []);
+      const expected: Record<string, string[]> = {
+        remove_tag: ['/api/v1/tags/remove'],
+        delete_customer: ['/api/v1/users/{userId}'],
+        delete_ticket_draft: ['/api/v1/tickets/{ticketId}/shared_draft'],
+      };
+      expect(deletes).toEqual(expected[tool.name] ?? []);
     }
   });
 
@@ -786,5 +820,109 @@ describe('Zammad gateway acting as a person (actAs)', () => {
     const result = await gateway(fetchImpl).callTool('list_tags', { ticketId: 7 }, { actAs: { email: PERSON } });
     expect(result.isError).toBeUndefined();
     for (const [url, init] of fetchImpl.mock.calls) expect(requestOf(url, init).startsWith('GET ')).toBe(true);
+  });
+});
+
+describe('Zammad gateway deletes', () => {
+  const write = (fetchImpl: typeof fetch) => gateway(fetchImpl, { policy: { enableWrites: true } });
+  const json = (result: { content: Array<{ text: string }> }) => {
+    const text = result.content[0]!.text;
+    return JSON.parse(text.slice(text.indexOf('{'))) as Record<string, unknown>;
+  };
+
+  /** A Zammad for one customer delete: the user, the ticket list, and what a read after the DELETE answers. */
+  function customerZammad(user: unknown, tickets: unknown = { ticket_ids_open: [], ticket_ids_closed: [] }, after: Response | (() => Response) = () => jsonResponse({}, 404)) {
+    let deleted = false;
+    return vi.fn<typeof fetch>(async (url, init) => {
+      const request = requestOf(url, init);
+      if (request === 'DELETE /api/v1/users/5') {
+        deleted = true;
+        return jsonResponse({});
+      }
+      if (request === 'GET /api/v1/users/5') return deleted ? (typeof after === 'function' ? after() : after) : jsonResponse(user);
+      if (request === 'GET /api/v1/ticket_customer') return jsonResponse(tickets);
+      return jsonResponse(DATA);
+    });
+  }
+  const sent = (fetchImpl: ReturnType<typeof customerZammad>) => fetchImpl.mock.calls.map(([url, init]) => requestOf(url, init));
+
+  it('delete a customer who is a customer only, in no organization and without tickets, and say so only when Zammad no longer has the user', async () => {
+    const fetchImpl = customerZammad(CUSTOMER);
+    const result = await write(fetchImpl).callTool('delete_customer', { userId: 5 });
+    expect(result.isError, result.content[0]?.text).toBeUndefined();
+    expect(json(result)).toEqual({ deleted: true, userId: 5 });
+    expect(sent(fetchImpl)).toEqual(['GET /api/v1/users/5', 'GET /api/v1/ticket_customer', 'DELETE /api/v1/users/5', 'GET /api/v1/users/5']);
+    expect(new URL(String(fetchImpl.mock.calls[1]![0])).searchParams.get('customer_id')).toBe('5');
+  });
+
+  it('answer unknown when the user can still be read after the delete, or the read fails', async () => {
+    for (const after of [() => jsonResponse(CUSTOMER), () => jsonResponse({}, 500)]) {
+      const result = await write(customerZammad(CUSTOMER, undefined, after)).callTool('delete_customer', { userId: 5 });
+      expect(json(result).deleted).toBe('unknown');
+    }
+  });
+
+  it('refuse an agent, a member of an organization, a customer with tickets, and any field left out, and send no DELETE', async () => {
+    const { preferences: _p, ...noPreferences } = CUSTOMER;
+    const { organization_ids: _o, ...noOrganizations } = CUSTOMER;
+    const cases: Array<[unknown, unknown?]> = [
+      [{ ...CUSTOMER, roles: ['Agent'] }],
+      [{ ...CUSTOMER, roles: ['Customer', 'Agent'] }],
+      [{ ...CUSTOMER, roles: undefined }],
+      [{ ...CUSTOMER, organization_id: 3 }],
+      [{ ...CUSTOMER, organization_ids: [4] }],
+      [noOrganizations],
+      [{ ...CUSTOMER, organization_id: undefined }],
+      [{ ...CUSTOMER, preferences: { tickets_open: 1, tickets_closed: 0 } }],
+      [{ ...CUSTOMER, preferences: { tickets_open: 0, tickets_closed: 2 } }],
+      [{ ...CUSTOMER, preferences: { tickets_open: 0 } }],
+      [noPreferences],
+      [{ ...CUSTOMER, id: 6 }],
+      [CUSTOMER, { ticket_ids_open: [12], ticket_ids_closed: [] }],
+      [CUSTOMER, { ticket_ids_open: [], ticket_ids_closed: [9] }],
+      [CUSTOMER, { ticket_ids_open: [] }],
+      [CUSTOMER, {}],
+    ];
+    for (const [user, tickets] of cases) {
+      const fetchImpl = customerZammad(user, tickets);
+      const result = await write(fetchImpl).callTool('delete_customer', { userId: 5 });
+      expect(result.isError, JSON.stringify([user, tickets])).toBe(true);
+      expect(sent(fetchImpl).some(request => request.startsWith('DELETE'))).toBe(false);
+    }
+  });
+
+  it("delete a ticket's shared draft, refuse a ticket without one, and never delete an article", async () => {
+    let deleted = false;
+    const fetchImpl = vi.fn<typeof fetch>(async (url, init) => {
+      const request = requestOf(url, init);
+      if (request === 'DELETE /api/v1/tickets/7/shared_draft') {
+        deleted = true;
+        return jsonResponse({});
+      }
+      return jsonResponse({ shared_draft_id: deleted ? null : 3 });
+    });
+    const result = await write(fetchImpl).callTool('delete_ticket_draft', { ticketId: 7 });
+    expect(result.isError, result.content[0]?.text).toBeUndefined();
+    expect(json(result)).toEqual({ deleted: true, ticketId: 7 });
+
+    for (const draft of [{ shared_draft_id: null }, {}, { shared_draft_id: '3' }]) {
+      const none = vi.fn<typeof fetch>(async () => jsonResponse(draft));
+      expect((await write(none).callTool('delete_ticket_draft', { ticketId: 7 })).isError, JSON.stringify(draft)).toBe(true);
+      expect(none.mock.calls.some(([, init]) => init?.method === 'DELETE')).toBe(false);
+    }
+
+    const still = vi.fn<typeof fetch>(async () => jsonResponse({ shared_draft_id: 3 }));
+    expect(json(await write(still).callTool('delete_ticket_draft', { ticketId: 7 })).deleted).toBe('unknown');
+    for (const tool of zammadToolCatalog) {
+      expect(tool.upstream.some(operation => operation.method === 'DELETE' && operation.path.includes('ticket_articles'))).toBe(false);
+    }
+  });
+
+  it('are off when writes are off, and nothing is sent', async () => {
+    const fetchImpl = zammad();
+    for (const [name, input] of [['delete_customer', { userId: 5 }], ['delete_ticket_draft', { ticketId: 7 }]] as const) {
+      expect((await gateway(fetchImpl).callTool(name, input)).isError).toBe(true);
+    }
+    expect(fetchImpl).not.toHaveBeenCalled();
   });
 });
