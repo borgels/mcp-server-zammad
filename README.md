@@ -11,7 +11,7 @@ One image, two tool sets, selected by `ZAMMAD_PROFILE`:
 - **`user`** — employee self-service: `zammad_create_ticket`, `zammad_list_tickets`, `zammad_get_ticket` (full conversation), `zammad_reply_ticket` (always public), `zammad_update_ticket` (title/state only), `zammad_download_attachment`, `zammad_search_knowledge_base`, `zammad_whoami`.
 - **`technician`** — everything above plus `zammad_search_tickets` (Elasticsearch syntax), internal notes + article-type control on replies (type `email` really sends mail), owner/priority/group on updates, ticket creation on behalf of customers (unknown emails auto-created via Zammad's `guess:` syntax), `zammad_list_users` / `zammad_manage_user` (explicit allowlist of profile/contact fields; roles, groups, organization memberships and passwords refused; email only on create), `zammad_list_organizations`, `zammad_manage_tags`, `zammad_list_reference_data`.
 
-**No delete tools** — ticket and user deletion is permanent in Zammad and stays in the admin UI.
+**No delete tools in the MCP server** — ticket and user deletion is permanent in Zammad. The embedded gateway has two delete tools for what has no history (a customer without tickets and a ticket's unsent shared draft); see below.
 
 ## Identity
 
@@ -150,11 +150,12 @@ The module exports:
 | `add_tag` | write | off | `POST /api/v1/tags/add` |
 | `remove_tag` | write | off | `DELETE /api/v1/tags/remove` |
 | `manage_user` | write | off | `POST /api/v1/users`, `PUT /api/v1/users/{userId}` |
+| `delete_customer` | destructive | off | `GET /api/v1/users/{userId}`, `GET /api/v1/ticket_customer`, `DELETE /api/v1/users/{userId}` |
+| `delete_ticket_draft` | destructive | off | `GET /api/v1/tickets/{ticketId}/shared_draft`, `DELETE /api/v1/tickets/{ticketId}/shared_draft` |
 
 `add_note` adds an internal note (the customer does not see it, no mail is
 sent). `send_reply` makes Zammad **send a real email** to the ticket's
-customer (the customer's email address, the ticket title as subject). There
-are no delete tools, and no attachment download in the gateway. Read tools
+customer (the customer's email address, the ticket title as subject). The two delete tools read the record first and delete only what has no history; a field that is left out refuses. `delete_customer` deletes a user whose roles are exactly `Customer`, with `organization_id` null and `organization_ids` empty, `preferences.tickets_open` and `preferences.tickets_closed` both 0, and no open or closed ticket in `GET /ticket_customer`; Zammad itself then refuses with 422 a user that any other record refers to (`model_references_check` in `UsersController#destroy`: articles, chats and the like), which the tool reports as a refusal; it cannot be undone. `delete_ticket_draft` deletes a ticket's shared draft (`shared_draft_id` must be given). Both read again afterwards and answer `deleted: true` only when the record is gone (a 404, or `shared_draft_id` null), otherwise `deleted: 'unknown'`. Articles (notes and replies), tickets and organizations are never deleted: articles and tickets are history, and Zammad's REST API documents no way to prove an organization has no tickets. There is no attachment download in the gateway. Read tools
 get a client that can only `GET`. Every write tool's `upstream` starts with
 `GET /api/v1/users/search`, the lookup of the person in `actAs`. The MCP server's own tools
 (`zammad_reply_ticket`, `zammad_manage_tags`, ...) are unchanged.

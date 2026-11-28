@@ -1,6 +1,14 @@
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod/v4';
-import { IDENTITY_NOTE, READ_TOOL_ANNOTATIONS, searchCapabilities, TOKEN_USER_NOTE, WRITE_TOOL_ANNOTATIONS } from '../zammad/capabilities.js';
+import {
+  DELETE_TOOL_ANNOTATIONS,
+  IDENTITY_NOTE,
+  READ_TOOL_ANNOTATIONS,
+  searchCapabilities,
+  TOKEN_USER_NOTE,
+  WRITE_TOOL_ANNOTATIONS,
+} from '../zammad/capabilities.js';
+import { deleteCustomer, deleteTicketDraft } from '../zammad/deletes.js';
 import { clientForChange } from '../zammad/act-as-user.js';
 import type { ZammadClient } from '../zammad/client.js';
 import { searchKnowledgeBase } from '../zammad/kb.js';
@@ -246,5 +254,26 @@ export function registerZammadGatewayTools(server: McpServer, client: ZammadClie
       annotations: WRITE_TOOL_ANNOTATIONS,
     },
     async input => run('zammad_manage_user', input, async () => manageUser(await clientForChange(client), input)),
+  );
+
+  server.registerTool(
+    'zammad_delete_customer',
+    {
+      title: 'Delete customer without tickets',
+      inputSchema: { userId: z.number().int().positive() },
+      annotations: DELETE_TOOL_ANNOTATIONS,
+    },
+    async input => run('zammad_delete_customer', input, async () => deleteCustomer(await clientForChange(client), input)),
+  );
+
+  server.registerTool(
+    'zammad_delete_ticket_draft',
+    {
+      title: "Delete a ticket's shared draft",
+      inputSchema: { ticketId: ticketIdSchema },
+      annotations: DELETE_TOOL_ANNOTATIONS,
+    },
+    async input =>
+      run('zammad_delete_ticket_draft', input, async () => deleteTicketDraft(await clientForChange(client), input)),
   );
 }

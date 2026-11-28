@@ -94,6 +94,8 @@ export const GATEWAY_WRITE_TOOLS: ReadonlySet<string> = new Set([
   'zammad_add_tag',
   'zammad_remove_tag',
   'zammad_manage_user',
+  'zammad_delete_customer',
+  'zammad_delete_ticket_draft',
 ]);
 
 /**

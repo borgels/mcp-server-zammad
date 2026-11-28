@@ -1,4 +1,4 @@
-export type CapabilityRisk = 'read' | 'write';
+export type CapabilityRisk = 'read' | 'write' | 'destructive';
 
 export interface ZammadCapability {
   id: string;
@@ -22,6 +22,14 @@ export const WRITE_TOOL_ANNOTATIONS = {
   readOnlyHint: false,
   destructiveHint: false,
   idempotentHint: false,
+  openWorldHint: true,
+} as const;
+
+/** Deletes of what has no history (src/zammad/deletes.ts): a customer without tickets and a ticket's shared draft. */
+export const DELETE_TOOL_ANNOTATIONS = {
+  readOnlyHint: false,
+  destructiveHint: true,
+  idempotentHint: true,
   openWorldHint: true,
 } as const;
 
@@ -92,6 +100,26 @@ export const ZAMMAD_CAPABILITIES: ZammadCapability[] = [
     identifierFormats: ['ticketId (number)'],
     safetyNotes: [],
     keywords: ['tags', 'labels', 'fjern', 'kategorisering'],
+  },
+  {
+    id: 'zammad_delete_customer',
+    title: 'Delete customer without tickets (Zammad)',
+    description: 'Delete a customer who has never had a ticket and is in no organization. Cannot be undone.',
+    risk: 'destructive',
+    examples: [{ userId: 5 }],
+    identifierFormats: ['userId (number)'],
+    safetyNotes: ['Deletes for good. Refuses an agent, an administrator, a member of an organization and a customer with tickets.'],
+    keywords: ['delete', 'slet', 'kunde', 'customer', 'bruger'],
+  },
+  {
+    id: 'zammad_delete_ticket_draft',
+    title: "Delete a ticket's shared draft (Zammad)",
+    description: 'Delete the shared draft of a ticket: a reply or note prepared and never sent.',
+    risk: 'destructive',
+    examples: [{ ticketId: 42 }],
+    identifierFormats: ['ticketId (number)'],
+    safetyNotes: ['Only the unsent draft is deleted; articles on the ticket are never deleted.'],
+    keywords: ['delete', 'slet', 'kladde', 'draft', 'udkast'],
   },
   {
     id: 'zammad_search_capabilities',

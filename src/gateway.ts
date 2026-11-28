@@ -345,6 +345,24 @@ const GATEWAY_TOOLS: ReadonlyArray<{
     summary: 'Zammad user saved.',
     upstream: [findPerson, post('/users'), put('/users/{userId}')],
   },
+  {
+    name: 'delete_customer',
+    title: 'Delete customer without tickets',
+    description:
+      'Delete a customer who has never had a ticket. This cannot be undone. Reads the user first and refuses anyone whose only role is not Customer (agents and administrators are never deleted), a member of an organization, a customer Zammad counts tickets for, or one with tickets in Zammad\'s customer ticket list; a field that is left out also refuses. Reads the user again afterwards: deleted is true only when Zammad no longer has the user, otherwise unknown.',
+    riskLevel: 'destructive',
+    summary: 'Zammad customer delete: see the result.',
+    upstream: [findPerson, get('/users/{userId}'), get('/ticket_customer'), del('/users/{userId}')],
+  },
+  {
+    name: 'delete_ticket_draft',
+    title: "Delete a ticket's shared draft",
+    description:
+      "Delete the shared draft of a ticket: a reply or note colleagues prepared and never sent. Refuses when the ticket has no draft. Articles on a ticket (notes and replies) are never deleted: they are the ticket's history. Reads the draft again afterwards: deleted is true only when it is gone, otherwise unknown.",
+    riskLevel: 'destructive',
+    summary: 'Zammad draft delete: see the result.',
+    upstream: [findPerson, get('/tickets/{ticketId}/shared_draft'), del('/tickets/{ticketId}/shared_draft')],
+  },
 ];
 
 type RegisteredHandler = (input: Record<string, unknown>) => Promise<unknown>;

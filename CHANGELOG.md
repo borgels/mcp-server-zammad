@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.7.0 (2026-11-29)
+
+- Gateway: two delete tools, `riskLevel: 'destructive'`, off unless the host
+  enables writes, each reading the record first and deleting only what has no
+  history (a field left out refuses):
+  - `delete_customer`: a user whose roles are exactly `Customer`, in no
+    organization (`organization_id` null, `organization_ids` empty), with
+    Zammad's ticket counters (`preferences.tickets_open`, `tickets_closed`)
+    both 0 and no ticket in `GET /api/v1/ticket_customer`. Zammad refuses the
+    DELETE with 422 when any other record refers to the user
+    (`model_references_check`); that is reported as a refusal.
+  - `delete_ticket_draft`: a ticket's unsent shared draft.
+  Both read the record again after the delete and answer `deleted: true` only
+  when it is gone, otherwise `deleted: 'unknown'` with a fixed note.
+- Articles (internal notes and replies), tickets and organizations get no
+  delete tool: articles and tickets are history, and no documented endpoint
+  proves that an organization has no tickets.
+
 ## 0.6.1 (2026-11-22)
 
 - Gateway `actAs`: the stricter email check from the template (0.4.0): a
