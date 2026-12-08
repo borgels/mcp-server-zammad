@@ -92,7 +92,7 @@ stdio always runs as the token's user. Acting as each person needs the HTTP tran
 - With a gateway in front, every call runs as the forwarded person and Zammad's permissions for that person apply. Without one, every call runs as the token's user.
 - The HTTP transport fails closed: without a trusted person or an explicit single-user setting, requests are refused.
 - The token is sent only to your Zammad address and redacted from errors, logs and results.
-- Ticket text is written by customers and colleagues; it is treated as data, not as instructions, and it reaches the language model your client uses.
+- Ticket text is written by customers and colleagues; it is passed on as it is, so treat it as untrusted input, and it reaches the language model your client uses.
 
 The security model is in [docs/security.md](docs/security.md). Report vulnerabilities as described in [SECURITY.md](SECURITY.md).
 
