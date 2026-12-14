@@ -204,8 +204,8 @@ describe('open_tickets_overview', () => {
     const search = fetchImpl.mock.calls.map(([url]) => new URL(String(url))).find(url => url.pathname === '/api/v1/tickets/search')!;
     expect(search.searchParams.get('condition[ticket.state_id][operator]')).toBe('is');
     expect(search.searchParams.getAll('condition[ticket.state_id][value][]')).toEqual(['1', '2', '3', '6', '8']);
-    expect(search.searchParams.get('sort_by')).toBe('created_at');
-    expect(search.searchParams.get('order_by')).toBe('asc');
+    expect(search.searchParams.getAll('sort_by[]')).toEqual(['created_at', 'id']);
+    expect(search.searchParams.getAll('order_by[]')).toEqual(['asc', 'asc']);
     expect(search.searchParams.get('per_page')).toBe(String(OVERVIEW_PAGE_SIZE));
     expect(search.searchParams.get('expand')).toBe('true');
     expect(search.searchParams.get('with_total_count')).toBe('true');

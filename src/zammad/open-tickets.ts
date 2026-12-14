@@ -258,8 +258,9 @@ export async function openTicketsOverview(
           'condition[ticket.state_id][value][]': stateIds,
           expand: true,
           with_total_count: true,
-          sort_by: 'created_at',
-          order_by: 'asc',
+          // id as the second key: tickets created in the same second keep their order between pages (#62 review).
+          'sort_by[]': ['created_at', 'id'],
+          'order_by[]': ['asc', 'asc'],
           page,
           per_page: OVERVIEW_PAGE_SIZE,
         }),
