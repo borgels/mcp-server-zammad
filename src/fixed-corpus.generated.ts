@@ -461,6 +461,7 @@ export const FIXED_CORPUS: readonly string[] = [
   "bruger",
   "brugere",
   "capabilities",
+  "changed_while_reading",
   "check for a trailing newline or carriage return.",
   "check_connection",
   "closed",

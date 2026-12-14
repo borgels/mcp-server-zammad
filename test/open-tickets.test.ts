@@ -66,6 +66,7 @@ const USERS: Record<string, unknown> = {
   '50': { id: 50, firstname: 'Mette', lastname: 'Hansen', email: 'mette@demobyg.example', login: 'mette@demobyg.example' },
   '51': { id: 51, firstname: 'Jens', lastname: '', email: 'jens@demobyg.example' },
   '52': { id: 52, firstname: '', lastname: '', email: 'it@demobyg.example' },
+  '53': { id: 53, firstname: 'kunde@demobyg.example', lastname: '', email: 'kunde@demobyg.example' },
 };
 
 function json(payload: unknown, status = 200): Response {
@@ -253,6 +254,31 @@ describe('open_tickets_overview', () => {
     expect(result).toMatchObject({ complete: false, incompleteReason: 'search_not_filtered', openTotal: 6, counted: 6 });
   });
 
+  it('gives no name that holds an email', async () => {
+    const result = await openTicketsOverview(client(fakeZammad({ tickets: [ticket(1, { customer_id: 53 })] })), {}, NOW);
+    expect(result.rows[0]!.customer).toBeNull();
+    expect(JSON.stringify(result)).not.toMatch(/@/);
+  });
+
+  it('says it is not complete when the count changes between pages', async () => {
+    const many = Array.from({ length: 350 }, (_, index) => ticket(index + 1));
+    let calls = 0;
+    const fetchImpl = vi.fn<typeof fetch>(async url => {
+      const address = new URL(String(url));
+      if (address.pathname === '/api/v1/ticket_states') return json(STATES);
+      if (address.pathname === '/api/v1/tickets/search') {
+        calls += 1;
+        const page = Number(address.searchParams.get('page'));
+        // 450 open when page 1 is read; 100 of the oldest closed before page 2.
+        return json({ records: many.slice((page - 1) * 200 + (page > 1 ? -100 : 0), page * 200 - (page > 1 ? 100 : 0)), total_count: page === 1 ? 450 : 350 });
+      }
+      return json({ error: 'not found' }, 404);
+    });
+    const result = await openTicketsOverview(client(fetchImpl), {}, NOW);
+    expect(calls).toBeGreaterThan(1);
+    expect(result).toMatchObject({ complete: false, incompleteReason: 'changed_while_reading' });
+  });
+
   it('gives nulls for what Zammad did not give, and still fits the form', async () => {
     const bare = [{ id: 9, state_id: 2 }];
     const result = await openTicketsOverview(client(fakeZammad({ tickets: bare })), {}, NOW);
@@ -299,6 +325,8 @@ describe('open_tickets_overview', () => {
     expect(new Date(startOfDay(Date.parse('2026-03-29T10:00:00Z'), 'Europe/Copenhagen')).toISOString()).toBe('2026-03-28T23:00:00.000Z');
     expect(new Date(startOfDay(Date.parse('2026-12-14T23:30:00Z'), 'Europe/Copenhagen')).toISOString()).toBe('2026-12-14T23:00:00.000Z');
     expect(new Date(startOfDay(NOW, 'UTC')).toISOString()).toBe('2026-12-14T00:00:00.000Z');
+    // Santiago skips midnight on 6 September 2026: the day starts at 01:00 local (04:00 UTC).
+    expect(new Date(startOfDay(Date.parse('2026-09-06T15:00:00Z'), 'America/Santiago')).toISOString()).toBe('2026-09-06T04:00:00.000Z');
   });
 });
 

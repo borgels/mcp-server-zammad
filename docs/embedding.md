@@ -165,8 +165,9 @@ state, group and priority. `rows` are the most pressing tickets (escalated
 first by escalation time, then the oldest), with the customer's first and
 last name from `GET /users/{id}` and never an email. `complete` is false,
 with `incompleteReason`, when there were more tickets than it reads
-(`too_many_tickets`) or Zammad returned a ticket that is not open
-(`search_not_filtered`). A value Zammad did not give is `null`.
+(`too_many_tickets`), Zammad returned a ticket that is not open
+(`search_not_filtered`), or Zammad's count changed between pages
+(`changed_while_reading`). A customer name that holds an email is `null`. A value Zammad did not give is `null`.
 
 **Errors.** An error result carries our own English text, never Zammad's
 response body or message, a redirect's `Location` or the configured address.

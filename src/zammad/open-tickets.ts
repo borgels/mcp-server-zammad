@@ -18,7 +18,7 @@ export const OPEN_STATE_TYPES = ['new', 'open', 'pending_reminder', 'pending_act
 export type OpenStateType = (typeof OPEN_STATE_TYPES)[number];
 
 /** Why an overview may have missed tickets. */
-export const INCOMPLETE_REASONS = ['too_many_tickets', 'search_not_filtered'] as const;
+export const INCOMPLETE_REASONS = ['too_many_tickets', 'search_not_filtered', 'changed_while_reading'] as const;
 type IncompleteReason = (typeof INCOMPLETE_REASONS)[number];
 
 /** Tickets per page: Zammad's search allows 200 at most. */
@@ -140,7 +140,13 @@ export function startOfDay(instant: number, timeZone: string): number {
   const midnight = Math.floor(local / DAY_MS) * DAY_MS;
   // Twice, so a day on which the zone changes its offset (daylight saving) lands right.
   const first = midnight - zoneOffset(midnight, timeZone);
-  return midnight - zoneOffset(first, timeZone);
+  let start = midnight - zoneOffset(first, timeZone);
+  // A zone that skips midnight (the day starts at 01:00): the first instant that is on the day, in steps of 15 minutes.
+  const day = Math.floor(midnight / DAY_MS);
+  for (let step = 0; step < 96 && Math.floor((start + zoneOffset(start, timeZone)) / DAY_MS) < day; step += 1) {
+    start += 900_000;
+  }
+  return start;
 }
 
 function timeOf(value: unknown): number | null {
@@ -241,7 +247,11 @@ export async function openTicketsOverview(
           per_page: OVERVIEW_PAGE_SIZE,
         }),
       );
-      if (answer.total !== null) total = answer.total;
+      if (answer.total !== null) {
+        // Pages are read by offset: when the count changes between pages, tickets may have been skipped or read twice.
+        if (total !== null && answer.total !== total) reason ??= 'changed_while_reading';
+        total = answer.total;
+      }
       for (const raw of answer.tickets) {
         const id = isObject(raw) ? idOrNull(raw.id) : null;
         if (id === null) continue;
@@ -377,7 +387,8 @@ async function customerNames(client: ZammadClient, ids: Array<number | null>): P
           .filter((part): part is string => typeof part === 'string' && part.trim() !== '')
           .map(part => part.trim())
           .join(' ');
-        names.set(id, name === '' ? null : name);
+        // A name that holds an email (Zammad fills names from the address for some new customers) is not given.
+        names.set(id, name === '' || name.includes('@') ? null : name);
       } catch {
         names.set(id, null);
       }
