@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.8.0 (2026-12-14)
+
+- New read tool `open_tickets_overview` (MCP server: `zammad_open_tickets_overview`,
+  technician profile) with a fixed answer form (`outputSchema`): all open
+  tickets at a glance. It reads the open states (`GET /ticket_states`), then
+  every open ticket the token's user can see (`GET /tickets/search` with a
+  state condition, 200 a page, oldest first, up to 2,000), and counts across
+  every page: the total, new today in `timeZone`, pending, pending reminders
+  that are due, escalated and without owner, and counts by state type, state,
+  group and priority. `rows` are the most pressing tickets (escalated first,
+  then the oldest), up to `limit` (default 5, at most 25), with number, title,
+  state, group, priority, customer name (never an email), organization and
+  times. `complete: false` with a reason when not every open ticket was read.
+  Nothing is kept between calls.
+- The gateway catalog and `zammadGatewayTools` carry `outputSchema` for a tool
+  with a fixed form, as in the template. The answer is checked against the
+  form after redaction; one that does not fit is given as text only behind
+  `OUTPUT_NOT_IN_FORM_NOTE` (exported), without `structuredContent`.
+- The client sends a list query parameter as one parameter per entry
+  (`name[]=a&name[]=b`).
+
 ## 0.7.1 (2026-11-30)
 
 - CI and publish workflows check out the code with `persist-credentials: false`,

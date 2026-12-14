@@ -12,6 +12,7 @@ import { deleteCustomer, deleteTicketDraft } from '../zammad/deletes.js';
 import { clientForChange } from '../zammad/act-as-user.js';
 import type { ZammadClient } from '../zammad/client.js';
 import { searchKnowledgeBase } from '../zammad/kb.js';
+import { MAX_ROWS, openTicketsOverview, openTicketsOverviewOutputShape } from '../zammad/open-tickets.js';
 import { currentOfferedTools } from '../zammad/scope.js';
 import { addNote, createTicket, getTicket, listTickets, searchTickets, sendReply, updateTicket } from '../zammad/tickets.js';
 import { checkConnection, listOrganizations, listReferenceData, listUsers, manageTags, manageUser } from '../zammad/users.js';
@@ -92,6 +93,23 @@ export function registerZammadGatewayTools(server: McpServer, client: ZammadClie
       annotations: READ_TOOL_ANNOTATIONS,
     },
     async input => run('zammad_search_tickets', input, async () => searchTickets(read('search_tickets'), input)),
+  );
+
+  server.registerTool(
+    'zammad_open_tickets_overview',
+    {
+      title: 'Open Zammad tickets overview',
+      inputSchema: {
+        timeZone: z.string().trim().min(1).max(64).optional().describe('IANA time zone for "today", e.g. Europe/Copenhagen. Default UTC.'),
+        limit: z.number().int().min(1).max(MAX_ROWS).optional().describe('Most pressing tickets to list. Default 5.'),
+      },
+      outputSchema: openTicketsOverviewOutputShape,
+      annotations: READ_TOOL_ANNOTATIONS,
+    },
+    async input =>
+      run('zammad_open_tickets_overview', input, async () =>
+        openTicketsOverview(read('open_tickets_overview'), input),
+      ),
   );
 
   server.registerTool(

@@ -27,6 +27,11 @@ Uses `zammad_list_tickets` and `zammad_get_ticket`.
 
 Uses `zammad_search_tickets`.
 
+**"How do the open tickets look today?"** *(technician)*
+> 38 open tickets, 5 new today and 3 escalated. Most are in IT Support (21). The most pressing is #10377 from Northwind Retail, escalated since yesterday.
+
+Uses `zammad_open_tickets_overview`.
+
 **"Add an internal note to #10377 that we are waiting for the supplier, and assign it to Maria."** *(technician)*
 > Internal note added to #10377, and Maria Holm is now the owner.
 

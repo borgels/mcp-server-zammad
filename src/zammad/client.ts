@@ -32,7 +32,8 @@ export interface ZammadClientOptions {
   embedded?: { redactor: SecretRedactor; resolveHost?: ResolveHost };
 }
 
-export type QueryValue = string | number | boolean | null | undefined;
+/** A query parameter; a list is sent as one parameter per entry (Rails' `name[]=a&name[]=b`). */
+export type QueryValue = string | number | boolean | null | undefined | readonly (string | number)[];
 
 /** System error codes a network error may name: a fixed list, so no other text from a cause is ever shown. */
 const SHOWN_NETWORK_CODES: ReadonlySet<string> = new Set([
@@ -197,6 +198,10 @@ export class ZammadClient {
     const url = new URL(`${this.baseUrl}${normalizedPath}`);
     for (const [key, value] of Object.entries(query ?? {})) {
       if (value === undefined || value === null || value === '') {
+        continue;
+      }
+      if (Array.isArray(value)) {
+        for (const entry of value as readonly (string | number)[]) url.searchParams.append(key, String(entry));
         continue;
       }
       url.searchParams.set(key, String(value));

@@ -92,6 +92,7 @@ The module exports:
 | `check_connection` | read | on | `GET /api/v1/users/me` |
 | `list_tickets` | read | on | `GET /api/v1/tickets`, `GET /api/v1/tickets/search` |
 | `search_tickets` | read | on | `GET /api/v1/tickets/search` |
+| `open_tickets_overview` | read | on | `GET /api/v1/ticket_states`, `GET /api/v1/tickets/search`, `GET /api/v1/users/{userId}` |
 | `get_ticket` | read | on | `GET /api/v1/tickets/{ticketId}`, `GET /api/v1/ticket_articles/by_ticket/{ticketId}` |
 | `search_knowledge_base` | read | on | `GET /api/v1/search`, `GET /api/v1/knowledge_bases/{knowledgeBaseId}/answers/{answerId}` |
 | `list_users` | read | on | `GET /api/v1/users`, `GET /api/v1/users/search`, `GET /api/v1/users/{userId}` |
@@ -147,6 +148,25 @@ Tokens, credential assignments) and the value of credential-named fields are
 masked, and the instance's token (exact, encoded, and any piece of 6
 characters or more, in strings, keys and the string form of numbers) is
 replaced by `‹redacted›`. An answer from Zammad that is not JSON is refused.
+
+**Fixed form.** `open_tickets_overview` has an `outputSchema` in the catalog
+and in `zammadGatewayTools` (JSON Schema, object root, no extra fields): its
+`structuredContent` is checked against the form after redaction, and an
+answer that does not fit is given as text only, behind
+`OUTPUT_NOT_IN_FORM_NOTE`, without `structuredContent` and with
+`isError: true` for the protocol only. The overview reads the open states
+(`GET /ticket_states?expand=true`: state types new, open, pending reminder
+and pending action), then the open tickets the token's user can see, 200 a
+page, oldest first, up to 10 pages (2,000 tickets), and counts across every
+page: `openTotal` (Zammad's `total_count` from 6.4, otherwise the tickets
+read), `newToday` in `timeZone` (`period`), `pending`, `pendingReminderDue`,
+`escalated` (`escalation_at` passed), `unassigned`, and counts by state type,
+state, group and priority. `rows` are the most pressing tickets (escalated
+first by escalation time, then the oldest), with the customer's first and
+last name from `GET /users/{id}` and never an email. `complete` is false,
+with `incompleteReason`, when there were more tickets than it reads
+(`too_many_tickets`) or Zammad returned a ticket that is not open
+(`search_not_filtered`). A value Zammad did not give is `null`.
 
 **Errors.** An error result carries our own English text, never Zammad's
 response body or message, a redirect's `Location` or the configured address.

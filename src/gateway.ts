@@ -12,6 +12,7 @@ import { ActAsRefusedError, actAsRefusalInForm, normaliseActAs, type ActAs, type
 import { fixedOutputs, withheldResult } from './fallbacks.js';
 import { admitsKey, KEY_REFUSED, leaksSecret, maskedText, sealedError } from './key-admission.js';
 import { registerZammadGatewayTools } from './tools/gateway-tools.js';
+import { OUTPUT_NOT_IN_FORM_NOTE } from './tools/zammad.js';
 import { normalizeZammadBaseUrl } from './zammad/address.js';
 import { writeAuditEvent } from './zammad/audit.js';
 import { ZammadClient, type ZammadClientOptions } from './zammad/client.js';
@@ -76,6 +77,7 @@ export { GatewayConfigError } from './zammad/scope.js';
 export { ADDRESS_REFUSED, normalizeZammadBaseUrl } from './zammad/address.js';
 export { PRIVATE_ADDRESS_REFUSED } from './zammad/client.js';
 export { KEY_REFUSED } from './key-admission.js';
+export { OUTPUT_NOT_IN_FORM_NOTE } from './tools/zammad.js';
 export { ACT_AS_REFUSALS, ACT_AS_TEXTS } from './act-as.js';
 
 /** The person a call is made for (GatewayCallContext.actAs; see src/act-as.ts). */
@@ -100,6 +102,12 @@ export interface GatewayToolDefinition {
   riskLevel: GatewayRiskLevel;
   enabledByDefault: boolean;
   inputSchema: GatewayJsonObject;
+  /**
+   * The fixed form of the tool's answer (MCP outputSchema), as JSON Schema with an object root, when the tool has one.
+   * A successful call then returns its data as `structuredContent` in this form; an answer that does not fit is given
+   * as text only (see OUTPUT_NOT_IN_FORM_NOTE). Absent for a tool that passes Zammad's data on as it is.
+   */
+  outputSchema?: GatewayJsonObject;
 }
 
 /**
@@ -148,6 +156,8 @@ export interface GatewayToolCatalogEntry {
   readonly riskLevel: GatewayRiskLevel;
   readonly enabledByDefault: boolean;
   readonly inputSchema: { readonly [key: string]: GatewayReadonlyJsonValue };
+  /** The fixed form of the tool's answer, when it has one (see GatewayToolDefinition.outputSchema). */
+  readonly outputSchema?: { readonly [key: string]: GatewayReadonlyJsonValue };
   /** Every Zammad request the tool may make. Empty for a tool that does not call Zammad. */
   readonly upstream: readonly GatewayUpstreamOperation[];
   /**
@@ -236,6 +246,15 @@ const GATEWAY_TOOLS: ReadonlyArray<{
     riskLevel: 'read',
     summary: 'Zammad tickets.',
     upstream: [get('/tickets/search')],
+  },
+  {
+    name: 'open_tickets_overview',
+    title: 'Open Zammad tickets overview',
+    description:
+      'All open tickets the token user can see, at a glance: how many in total, by state, group and priority, how many are new today, pending, escalated or without owner, and the most pressing ones (escalated first, then the oldest) with number, title, group, customer name, organization and times. Reads up to 2,000 open tickets; complete is false when not all could be read. timeZone (IANA) sets what "today" is.',
+    riskLevel: 'read',
+    summary: 'Zammad open tickets overview.',
+    upstream: [get('/ticket_states'), get('/tickets/search'), get('/users/{userId}')],
   },
   {
     name: 'get_ticket',
@@ -368,6 +387,8 @@ const GATEWAY_TOOLS: ReadonlyArray<{
 type RegisteredHandler = (input: Record<string, unknown>) => Promise<unknown>;
 interface RegisteredTool {
   inputSchema: z.ZodType;
+  /** Strict object built from the tool's output shape, when it has a fixed form. */
+  outputSchema?: z.ZodObject;
   handler: RegisteredHandler;
 }
 
@@ -378,8 +399,16 @@ interface RegisteredTool {
 function registeredTools(client: ZammadClient): Map<string, RegisteredTool> {
   const tools = new Map<string, RegisteredTool>();
   const server = {
-    registerTool(name: string, config: { inputSchema?: z.ZodRawShape }, handler: RegisteredHandler): void {
-      tools.set(name, { inputSchema: z.strictObject(config.inputSchema ?? {}), handler });
+    registerTool(
+      name: string,
+      config: { inputSchema?: z.ZodRawShape; outputSchema?: z.ZodRawShape },
+      handler: RegisteredHandler,
+    ): void {
+      tools.set(name, {
+        inputSchema: z.strictObject(config.inputSchema ?? {}),
+        ...(config.outputSchema ? { outputSchema: z.strictObject(config.outputSchema) } : {}),
+        handler,
+      });
     },
   };
   registerZammadGatewayTools(server as never, client);
@@ -391,9 +420,9 @@ function registeredTools(client: ZammadClient): Map<string, RegisteredTool> {
  * is validated with. `format` is dropped: validators such as Ajv reject
  * unknown formats in strict mode, and zod checks the values when the call runs.
  */
-function toJsonSchema(schema: z.ZodType): GatewayJsonObject {
+function toJsonSchema(schema: z.ZodType, io: 'input' | 'output' = 'input'): GatewayJsonObject {
   const { $schema: _ignored, ...json } = z.toJSONSchema(schema, {
-    io: 'input',
+    io,
     override: ctx => {
       delete (ctx.jsonSchema as Record<string, unknown>).format;
       delete (ctx.jsonSchema as Record<string, unknown>).pattern;
@@ -436,6 +465,7 @@ function definition(tool: (typeof GATEWAY_TOOLS)[number]): GatewayToolDefinition
     riskLevel: tool.riskLevel,
     enabledByDefault: tool.riskLevel === 'read',
     inputSchema: toJsonSchema(registered.inputSchema),
+    ...(registered.outputSchema ? { outputSchema: toJsonSchema(registered.outputSchema, 'output') } : {}),
   };
 }
 
@@ -608,7 +638,13 @@ function buildZammadGateway(options: ZammadGatewayOptions, apiToken: string, red
       }
 
       const result = await tool.handler(parsed.data as Record<string, unknown>);
-      return normalizeResult(result, redactor, SUMMARIES.get(name) ?? 'Zammad gateway result.');
+      const normalized = normalizeResult(result, redactor, SUMMARIES.get(name) ?? 'Zammad gateway result.');
+      // A tool with a fixed form: the final, redacted data is checked against it, and an answer that does not fit goes
+      // on as text only.
+      if (tool.outputSchema && !normalized.isError && !tool.outputSchema.safeParse(normalized.structuredContent).success) {
+        return notInFormResult(normalized);
+      }
+      return normalized;
     } catch (error) {
       if (error instanceof ActAsRefusedError) return actAsRefused(error.refusal);
       return errorResult(formatUnknownError(error), failureMetadata(error));
@@ -721,6 +757,18 @@ function jsonResult(text: string, structuredContent: unknown): GatewayToolResult
   return {
     content: [{ type: 'text', text: `${text}\n\n${JSON.stringify(data)}` }],
     structuredContent: data,
+  };
+}
+
+/**
+ * An answer that does not fit the tool's form: never refused, but given as text only, behind the note that the call
+ * succeeded, without structuredContent, and marked as an error for the protocol only, because a client that has the
+ * form refuses a successful answer without structuredContent.
+ */
+function notInFormResult(result: GatewayToolResult): GatewayToolResult {
+  return {
+    isError: true,
+    content: [{ type: 'text', text: OUTPUT_NOT_IN_FORM_NOTE }, ...result.content],
   };
 }
 

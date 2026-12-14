@@ -231,6 +231,17 @@ export const ZAMMAD_CAPABILITIES: ZammadCapability[] = [
     keywords: ['search', 'søg', 'alle sager', 'triage', 'queue', 'kø'],
   },
   {
+    id: 'zammad_open_tickets_overview',
+    title: 'Open tickets overview (Zammad, technician)',
+    description:
+      'All open tickets at a glance: the total, by state, group and priority, new today, pending, escalated and without owner, and the most pressing tickets (escalated first, then the oldest) with number, title, group, customer and times.',
+    risk: 'read',
+    examples: [{}, { timeZone: 'Europe/Copenhagen', limit: 10 }],
+    identifierFormats: ['timeZone: IANA time zone (default UTC)'],
+    safetyNotes: ['Reads up to 2,000 open tickets; complete is false when there are more.'],
+    keywords: ['overblik', 'overview', 'åbne sager', 'open tickets', 'kø', 'queue', 'eskaleret', 'escalated', 'status', 'i dag'],
+  },
+  {
     id: 'zammad_list_users',
     title: 'List/Search Users (Zammad, technician)',
     description: 'List or search Zammad users (customers and agents), or fetch one by userId.',

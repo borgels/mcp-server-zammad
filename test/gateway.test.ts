@@ -89,6 +89,7 @@ const MINIMAL_INPUT: Record<string, GatewayJsonObject> = {
   check_connection: {},
   list_tickets: {},
   search_tickets: { query: 'state.name:open' },
+  open_tickets_overview: {},
   get_ticket: { ticketId: 7 },
   search_knowledge_base: { query: 'vpn' },
   list_users: {},
@@ -148,6 +149,10 @@ function zammadWithUsers(users: unknown[] = [{ id: PERSON_ID, email: 'Mette.Hans
     if (request === 'GET /api/v1/users/5' && deleted) return jsonResponse({ error: 'not found' }, 404);
     if (request === 'GET /api/v1/users/5' && new URL(String(url)).searchParams.get('expand') === 'true') return jsonResponse(CUSTOMER);
     if (request === 'GET /api/v1/ticket_customer') return jsonResponse({ ticket_ids_open: [], ticket_ids_closed: [], assets: {} });
+    if (request === 'GET /api/v1/ticket_states') return jsonResponse([{ id: 2, name: 'open', state_type: 'open' }]);
+    if (request === 'GET /api/v1/tickets/search' && new URL(String(url)).searchParams.has('condition[ticket.state_id][operator]')) {
+      return jsonResponse({ records: [{ id: 7, number: '31007', title: 'Printer', state_id: 2, customer_id: 5 }], total_count: 1 });
+    }
     if (request === 'GET /api/v1/tickets/7/shared_draft') {
       return jsonResponse({ shared_draft_id: deleted ? null : 3, shared_draft_content: deleted ? null : { body: 'Kladde' } });
     }
@@ -167,6 +172,7 @@ describe('Zammad gateway surface', () => {
       ['check_connection', 'read', true, false],
       ['list_tickets', 'read', true, false],
       ['search_tickets', 'read', true, false],
+      ['open_tickets_overview', 'read', true, false],
       ['get_ticket', 'read', true, false],
       ['search_knowledge_base', 'read', true, false],
       ['list_users', 'read', true, false],

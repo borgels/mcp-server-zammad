@@ -65,6 +65,7 @@ const USER_TOOLS = new Set([
 const TECHNICIAN_TOOLS = new Set([
   ...USER_TOOLS,
   'zammad_search_tickets',
+  'zammad_open_tickets_overview',
   'zammad_list_users',
   'zammad_manage_user',
   'zammad_list_organizations',
@@ -78,6 +79,7 @@ export const GATEWAY_READ_TOOLS: ReadonlySet<string> = new Set([
   'zammad_check_connection',
   'zammad_list_tickets',
   'zammad_search_tickets',
+  'zammad_open_tickets_overview',
   'zammad_get_ticket',
   'zammad_search_knowledge_base',
   'zammad_list_users',
