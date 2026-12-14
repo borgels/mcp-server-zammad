@@ -134,19 +134,21 @@ function zoneOffset(instant: number, timeZone: string): number {
   return local - Math.floor(instant / 1000) * 1000;
 }
 
-/** The start of the day `instant` falls on, in `timeZone`. */
+/** The start of the day `instant` falls on, in `timeZone`: the first instant whose local date is that day. */
 export function startOfDay(instant: number, timeZone: string): number {
-  const local = instant + zoneOffset(instant, timeZone);
-  const midnight = Math.floor(local / DAY_MS) * DAY_MS;
-  // Twice, so a day on which the zone changes its offset (daylight saving) lands right.
-  const first = midnight - zoneOffset(midnight, timeZone);
-  let start = midnight - zoneOffset(first, timeZone);
-  // A zone that skips midnight (the day starts at 01:00): the first instant that is on the day, in steps of 15 minutes.
-  const day = Math.floor(midnight / DAY_MS);
-  for (let step = 0; step < 96 && Math.floor((start + zoneOffset(start, timeZone)) / DAY_MS) < day; step += 1) {
-    start += 900_000;
+  const localDay = (at: number) => Math.floor((at + zoneOffset(at, timeZone)) / DAY_MS);
+  const day = localDay(instant);
+  // The local date never goes back as time goes on, so the first instant on the day is found by halving: from two days
+  // before (always an earlier day) to `instant` (on the day), to the millisecond. Exact also where a zone skips or
+  // repeats midnight, or changes its offset by an odd amount.
+  let before = instant - 2 * DAY_MS;
+  let on = instant;
+  while (on - before > 1) {
+    const middle = before + Math.floor((on - before) / 2);
+    if (localDay(middle) >= day) on = middle;
+    else before = middle;
   }
-  return start;
+  return on;
 }
 
 function timeOf(value: unknown): number | null {

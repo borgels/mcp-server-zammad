@@ -327,6 +327,9 @@ describe('open_tickets_overview', () => {
     expect(new Date(startOfDay(NOW, 'UTC')).toISOString()).toBe('2026-12-14T00:00:00.000Z');
     // Santiago skips midnight on 6 September 2026: the day starts at 01:00 local (04:00 UTC).
     expect(new Date(startOfDay(Date.parse('2026-09-06T15:00:00Z'), 'America/Santiago')).toISOString()).toBe('2026-09-06T04:00:00.000Z');
+    // A day that starts at its first midnight before the clocks went back at 01:00, and an offset of minutes and seconds.
+    expect(new Date(startOfDay(Date.parse('2021-10-29T12:00:00Z'), 'Asia/Amman')).toISOString()).toBe('2021-10-28T21:00:00.000Z');
+    expect(new Date(startOfDay(Date.parse('1972-01-07T12:00:00Z'), 'Africa/Monrovia')).toISOString()).toBe('1972-01-07T00:44:30.000Z');
   });
 });
 
