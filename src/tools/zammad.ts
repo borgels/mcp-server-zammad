@@ -20,6 +20,12 @@ import {
 } from '../zammad/tickets.js';
 import { searchKnowledgeBase } from '../zammad/kb.js';
 import {
+  MAX_ROWS,
+  openTicketsOverview,
+  openTicketsOverviewOutputSchema,
+  openTicketsOverviewOutputShape,
+} from '../zammad/open-tickets.js';
+import {
   listOrganizations,
   listReferenceData,
   listUsers,
@@ -241,6 +247,25 @@ export function registerZammadTools(server: McpServer, client: ZammadClient): vo
   );
 
   register(
+    'zammad_open_tickets_overview',
+    {
+      title: 'Open Tickets Overview (Zammad)',
+      description:
+        'All open tickets in your groups at a glance: total, by state, group and priority, new today, pending, escalated and without owner, and the most pressing tickets (escalated first, then the oldest). Reads up to 2,000 open tickets; complete is false when not all could be read.',
+      inputSchema: {
+        timeZone: z.string().trim().min(1).max(64).optional().describe('IANA time zone for "today", e.g. Europe/Copenhagen. Default UTC.'),
+        limit: z.number().int().min(1).max(MAX_ROWS).optional().describe('Most pressing tickets to list. Default 5.'),
+      },
+      outputSchema: openTicketsOverviewOutputShape,
+      annotations: READ_TOOL_ANNOTATIONS,
+    },
+    async input =>
+      runAuditedTool(client, 'zammad_open_tickets_overview', input, async () =>
+        formToolResult(openTicketsOverviewOutputSchema, await openTicketsOverview(client, input)),
+      ),
+  );
+
+  register(
     'zammad_list_users',
     {
       title: 'List/Search Users (Zammad)',
@@ -377,6 +402,24 @@ function auditTarget(input: unknown): unknown {
     tag: value.tag,
     query: value.query,
   };
+}
+
+/** In front of an answer that did not fit the tool's fixed form: the call went through, the data is below as text. */
+export const OUTPUT_NOT_IN_FORM_NOTE =
+  "The call succeeded, but the answer did not match the tool's declared output form, so it is given as text only below. Do not repeat the call.";
+
+/**
+ * The MCP result of a tool with a fixed form: the JSON text, and the data as structuredContent after checking it
+ * against the form. An answer that does not fit is never refused: it goes on as text only, behind a note that the call
+ * succeeded, marked as an error for the protocol only, because a client that has the form refuses a successful answer
+ * without structuredContent.
+ */
+export function formToolResult(schema: z.ZodType, data: unknown) {
+  const content = jsonToolResult(data).content;
+  if (!schema.safeParse(data).success) {
+    return { isError: true, content: [{ type: 'text' as const, text: OUTPUT_NOT_IN_FORM_NOTE }, ...content] };
+  }
+  return { content, structuredContent: data as Record<string, unknown> };
 }
 
 export function jsonToolResult(data: unknown) {
