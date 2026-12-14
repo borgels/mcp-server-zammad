@@ -330,6 +330,8 @@ describe('open_tickets_overview', () => {
     // A day that starts at its first midnight before the clocks went back at 01:00, and an offset of minutes and seconds.
     expect(new Date(startOfDay(Date.parse('2021-10-29T12:00:00Z'), 'Asia/Amman')).toISOString()).toBe('2021-10-28T21:00:00.000Z');
     expect(new Date(startOfDay(Date.parse('1972-01-07T12:00:00Z'), 'Africa/Monrovia')).toISOString()).toBe('1972-01-07T00:44:30.000Z');
+    // A zone that rolled back over midnight: the day began at its first midnight.
+    expect(new Date(startOfDay(Date.parse('1988-10-30T12:00:00Z'), 'America/Goose_Bay')).toISOString()).toBe('1988-10-30T02:00:00.000Z');
   });
 });
 

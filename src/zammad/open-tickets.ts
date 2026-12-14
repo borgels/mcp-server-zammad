@@ -108,9 +108,12 @@ export function checkedTimeZone(timeZone: string | undefined): string {
 }
 
 /** The zone's offset from UTC at `instant`, in milliseconds. */
+const FORMATS = new Map<string, Intl.DateTimeFormat>();
+
 function zoneOffset(instant: number, timeZone: string): number {
-  const parts = Object.fromEntries(
-    new Intl.DateTimeFormat('en-US', {
+  let format = FORMATS.get(timeZone);
+  if (!format) {
+    format = new Intl.DateTimeFormat('en-US', {
       timeZone,
       hourCycle: 'h23',
       year: 'numeric',
@@ -119,7 +122,12 @@ function zoneOffset(instant: number, timeZone: string): number {
       hour: '2-digit',
       minute: '2-digit',
       second: '2-digit',
-    })
+    });
+    // Time zones are a short, fixed list; formats only, never an answer.
+    if (FORMATS.size < 500) FORMATS.set(timeZone, format);
+  }
+  const parts = Object.fromEntries(
+    format
       .formatToParts(new Date(instant))
       .map(part => [part.type, part.value]),
   );
@@ -138,14 +146,21 @@ function zoneOffset(instant: number, timeZone: string): number {
 export function startOfDay(instant: number, timeZone: string): number {
   const localDay = (at: number) => Math.floor((at + zoneOffset(at, timeZone)) / DAY_MS);
   const day = localDay(instant);
-  // The local date never goes back as time goes on, so the first instant on the day is found by halving: from two days
-  // before (always an earlier day) to `instant` (on the day), to the millisecond. Exact also where a zone skips or
-  // repeats midnight, or changes its offset by an odd amount.
-  let before = instant - 2 * DAY_MS;
+  // The earliest of the last two days' quarter hours that is on the day (a zone can roll back over midnight, so the
+  // local date is not always rising), then halving from the quarter hour before it, to the millisecond. Exact also where
+  // a zone skips or repeats midnight, or changes its offset by an odd amount.
+  const QUARTER = 900_000;
   let on = instant;
+  for (let at = instant - 2 * DAY_MS; at < instant; at += QUARTER) {
+    if (localDay(at) === day) {
+      on = at;
+      break;
+    }
+  }
+  let before = on - QUARTER;
   while (on - before > 1) {
     const middle = before + Math.floor((on - before) / 2);
-    if (localDay(middle) >= day) on = middle;
+    if (localDay(middle) === day) on = middle;
     else before = middle;
   }
   return on;
